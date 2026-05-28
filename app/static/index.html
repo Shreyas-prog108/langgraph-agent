@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory Chatbot — Debug Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .chat-bubble-user { background: #2563eb; color: white; }
+    .chat-bubble-assistant { background: #f3f4f6; color: #111827; }
+    .score-bar { transition: width 0.3s ease; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-7xl mx-auto p-4">
+    <header class="mb-6">
+      <h1 class="text-3xl font-bold text-gray-900">Memory Chatbot</h1>
+      <p class="text-gray-600 mt-1">Demonstration of short-term, episodic, and semantic memory layers</p>
+      <div id="status" class="mt-2 text-sm text-green-600">Checking health...</div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Chat Panel -->
+      <div class="bg-white rounded-xl shadow-sm border p-4 flex flex-col h-[600px]">
+        <h2 class="text-lg font-semibold mb-3">Conversation</h2>
+        <div id="chat-messages" class="flex-1 overflow-y-auto space-y-3 mb-4 p-2"></div>
+        <form id="chat-form" class="flex gap-2">
+          <input
+            id="message-input"
+            type="text"
+            placeholder="Type a message..."
+            class="flex-1 border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            autocomplete="off"
+          />
+          <button type="submit" class="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700">
+            Send
+          </button>
+        </form>
+      </div>
+
+      <!-- Debug Panel -->
+      <div class="space-y-4">
+        <div class="bg-white rounded-xl shadow-sm border p-4">
+          <h2 class="text-lg font-semibold mb-3">Retrieved Memories</h2>
+          <div id="retrieved-memories" class="space-y-2 text-sm text-gray-600">
+            <p class="text-gray-400">Send a message to see retrieval results</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border p-4">
+          <h2 class="text-lg font-semibold mb-3">Memory Extraction</h2>
+          <div id="extraction-results" class="text-sm text-gray-600">
+            <p class="text-gray-400">New memories extracted after each response</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border p-4">
+          <h2 class="text-lg font-semibold mb-3">Stored Memories</h2>
+          <div id="stored-memories" class="space-y-2 text-sm max-h-40 overflow-y-auto"></div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border p-4">
+          <h2 class="text-lg font-semibold mb-3">Summaries & Metrics</h2>
+          <div id="summaries" class="text-sm text-gray-600 mb-3"></div>
+          <div id="metrics" class="text-xs text-gray-500 font-mono"></div>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border p-4">
+          <h2 class="text-lg font-semibold mb-3">Prompt Context Preview</h2>
+          <pre id="prompt-preview" class="text-xs bg-gray-50 p-3 rounded-lg overflow-x-auto max-h-40 text-gray-700"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let sessionId = null;
+    let userId = null;
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        document.getElementById('status').textContent =
+          `Status: ${data.status} | LLM: ${data.llm_mode} | v${data.version}`;
+      } catch {
+        document.getElementById('status').textContent = 'API unavailable';
+        document.getElementById('status').className = 'mt-2 text-sm text-red-600';
+      }
+    }
+
+    async function loadStoredMemories() {
+      const url = userId ? `/memories?user_id=${userId}` : '/memories';
+      const res = await fetch(url);
+      const memories = await res.json();
+      const container = document.getElementById('stored-memories');
+      if (!memories.length) {
+        container.innerHTML = '<p class="text-gray-400">No memories stored yet</p>';
+        return;
+      }
+      container.innerHTML = memories.map(m => `
+        <div class="flex justify-between items-start border-b pb-2">
+          <span>${escapeHtml(m.memory_text)}</span>
+          <span class="text-xs text-gray-400 ml-2">${m.importance_score.toFixed(2)}</span>
+        </div>
+      `).join('');
+    }
+
+    function appendMessage(role, content) {
+      const div = document.createElement('div');
+      div.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+      div.innerHTML = `
+        <div class="chat-bubble-${role} max-w-[80%] px-4 py-2 rounded-2xl text-sm">
+          ${escapeHtml(content)}
+        </div>`;
+      document.getElementById('chat-messages').appendChild(div);
+      div.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function renderDebug(debug) {
+      const retrieved = document.getElementById('retrieved-memories');
+      if (debug.retrieved_memories.length) {
+        retrieved.innerHTML = debug.retrieved_memories.map(m => `
+          <div class="border rounded-lg p-2">
+            <p>${escapeHtml(m.memory_text)}</p>
+            <div class="mt-1 flex items-center gap-2">
+              <div class="flex-1 bg-gray-200 rounded-full h-2">
+                <div class="score-bar bg-blue-500 h-2 rounded-full" style="width: ${Math.max(0, Math.min(100, m.similarity_score * 100))}%"></div>
+              </div>
+              <span class="text-xs text-gray-500">${m.similarity_score.toFixed(3)}</span>
+            </div>
+          </div>
+        `).join('');
+      } else {
+        retrieved.innerHTML = '<p class="text-gray-400">No relevant memories retrieved</p>';
+      }
+
+      const extraction = document.getElementById('extraction-results');
+      if (debug.memory_extraction_results.length) {
+        extraction.innerHTML = debug.memory_extraction_results.map(m =>
+          `<div class="bg-green-50 text-green-800 px-3 py-1 rounded mb-1">+ ${escapeHtml(m)}</div>`
+        ).join('');
+      } else {
+        extraction.innerHTML = '<p class="text-gray-400">No new memories extracted</p>';
+      }
+
+      document.getElementById('summaries').innerHTML = debug.summaries.length
+        ? debug.summaries.map(s => `<p class="mb-1">• ${escapeHtml(s)}</p>`).join('')
+        : '<p class="text-gray-400">No summaries yet</p>';
+
+      document.getElementById('metrics').textContent =
+        `Latency: ${debug.latency_ms}ms | Prompt: ${debug.prompt_size_chars} chars | Stub LLM: ${debug.used_stub_llm}`;
+
+      document.getElementById('prompt-preview').textContent = debug.prompt_preview || '—';
+    }
+
+    document.getElementById('chat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('message-input');
+      const message = input.value.trim();
+      if (!message) return;
+
+      appendMessage('user', message);
+      input.value = '';
+      input.disabled = true;
+
+      try {
+        const body = { message };
+        if (sessionId) body.session_id = sessionId;
+        if (userId) body.user_id = userId;
+
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json();
+
+        sessionId = data.session_id;
+        userId = data.user_id;
+        appendMessage('assistant', data.response);
+        renderDebug(data.debug);
+        await loadStoredMemories();
+      } catch (err) {
+        appendMessage('assistant', 'Error: Could not reach the server.');
+      } finally {
+        input.disabled = false;
+        input.focus();
+      }
+    });
+
+    checkHealth();
+    loadStoredMemories();
+  </script>
+</body>
+</html>

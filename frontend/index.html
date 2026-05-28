@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Memory Chatbot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --brand: #2563eb;
+      
+      --brand-dark: #1d4ed8;
+      --user: #2563eb;
+      --bot: #eef2f7;
+      --memory: #ecfdf5;
+      --memory-text: #047857;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .app {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 24px 0;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.2;
+    }
+
+    .status {
+      min-width: 120px;
+      text-align: right;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 16px;
+      align-items: stretch;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    .chat {
+      min-height: calc(100vh - 130px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .messages {
+      flex: 1;
+      padding: 18px;
+      overflow-y: auto;
+    }
+
+    .empty {
+      height: 100%;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      color: var(--muted);
+      padding: 24px;
+    }
+
+    .empty strong {
+      display: block;
+      color: var(--text);
+      margin-bottom: 6px;
+      font-size: 18px;
+    }
+
+    .row {
+      display: flex;
+      margin-bottom: 12px;
+    }
+
+    .row.user {
+      justify-content: flex-end;
+    }
+
+    .bubble {
+      max-width: min(680px, 84%);
+      padding: 10px 12px;
+      border-radius: 8px;
+      line-height: 1.45;
+      font-size: 15px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .user .bubble {
+      background: var(--user);
+      color: white;
+    }
+
+    .assistant .bubble {
+      background: var(--bot);
+      color: var(--text);
+    }
+
+    form {
+      display: flex;
+      gap: 10px;
+      padding: 14px;
+      border-top: 1px solid var(--line);
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      font: inherit;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    button {
+      border: 0;
+      border-radius: 8px;
+      background: var(--brand);
+      color: white;
+      padding: 0 18px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: var(--brand-dark);
+    }
+
+    button:disabled,
+    input:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    aside {
+      min-height: calc(100vh - 130px);
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .section + .section {
+      margin-top: 18px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .item {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 14px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .sidebar-button {
+      display: block;
+      width: 100%;
+      background: var(--panel);
+      color: var(--text);
+      text-align: left;
+      font-weight: 400;
+      cursor: pointer;
+    }
+
+    .sidebar-button:hover,
+    .sidebar-button.active {
+      background: #eff6ff;
+      border-color: var(--brand);
+    }
+
+    .sidebar-button:disabled {
+      opacity: 0.72;
+      cursor: not-allowed;
+    }
+
+    .memory-hit {
+      background: var(--memory);
+      color: var(--memory-text);
+      border-color: #bbf7d0;
+    }
+
+    .meta {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 850px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      aside,
+      .chat {
+        min-height: auto;
+      }
+
+      .chat {
+        height: 70vh;
+      }
+
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .status {
+        text-align: left;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>Memory Chatbot</h1>
+      <div class="status" id="status">Checking API...</div>
+    </header>
+
+    <div class="layout">
+      <section class="panel chat">
+        <div class="messages" id="messages">
+          <div class="empty" id="empty">
+            <div>
+              <strong>Start a conversation</strong>
+              Tell the bot your name, goal, or preference, then ask about it later.
+            </div>
+          </div>
+        </div>
+
+        <form id="chat-form">
+          <input id="message-input" type="text" placeholder="Type your message..." autocomplete="off">
+          <button id="send-button" type="submit">Send</button>
+        </form>
+      </section>
+
+      <aside class="panel">
+        <div class="section">
+          <h2>Retrieved Memories</h2>
+          <div class="list" id="retrieved-memories">
+            <div class="muted">Relevant memories appear here after a chat message.</div>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>Chat History</h2>
+          <div class="list" id="chat-history">
+            <div class="muted">No chats yet.</div>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>Saved Memories</h2>
+          <div class="list" id="saved-memories">
+            <div class="muted">No memories saved yet.</div>
+          </div>
+        </div>
+
+        <div class="section">
+          <h2>Last Run</h2>
+          <div class="muted" id="metrics">No messages sent yet.</div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8001" : "";
+    let sessionId = null;
+    let userId = null;
+
+    const form = document.getElementById("chat-form");
+    const input = document.getElementById("message-input");
+    const sendButton = document.getElementById("send-button");
+    const messages = document.getElementById("messages");
+    const status = document.getElementById("status");
+    const chatHistory = document.getElementById("chat-history");
+    const savedMemories = document.getElementById("saved-memories");
+    const retrievedMemories = document.getElementById("retrieved-memories");
+    const metrics = document.getElementById("metrics");
+
+    function escapeHtml(value) {
+      return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function addMessage(role, text) {
+      document.getElementById("empty")?.remove();
+      const row = document.createElement("div");
+      row.className = `row ${role}`;
+      row.innerHTML = `<div class="bubble">${escapeHtml(text)}</div>`;
+      messages.appendChild(row);
+      row.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function renderConversation(history) {
+      messages.innerHTML = "";
+      if (!history.length) {
+        messages.innerHTML = `
+          <div class="empty" id="empty">
+            <div>
+              <strong>Start a conversation</strong>
+              Tell the bot your name, goal, or preference, then ask about it later.
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      history.forEach((message) => {
+        const row = document.createElement("div");
+        row.className = `row ${message.role}`;
+        row.innerHTML = `<div class="bubble">${escapeHtml(message.content)}</div>`;
+        messages.appendChild(row);
+      });
+      messages.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function renderRetrieved(items) {
+      if (!items.length) {
+        retrievedMemories.innerHTML = `<div class="muted">No relevant memory was needed.</div>`;
+        return;
+      }
+
+      retrievedMemories.innerHTML = items.map((item) => `
+        <div class="item memory-hit">
+          ${escapeHtml(item.memory_text)}
+          <div class="meta">Score: ${Number(item.similarity_score).toFixed(3)}</div>
+        </div>
+      `).join("");
+    }
+
+    async function openSession(linkedSessionId) {
+      const path = userId
+        ? `/sessions/${linkedSessionId}/messages?user_id=${userId}`
+        : `/sessions/${linkedSessionId}/messages`;
+      const response = await fetch(`${API_BASE}${path}`);
+      if (!response.ok) {
+        throw new Error("Could not load session");
+      }
+
+      const history = await response.json();
+      sessionId = linkedSessionId;
+      renderConversation(history);
+      document.querySelectorAll(".sidebar-button").forEach((button) => {
+        button.classList.toggle("active", Number(button.dataset.sessionId) === sessionId);
+      });
+      metrics.textContent = `Loaded session #${sessionId}. Continue chatting below.`;
+      input.focus();
+    }
+
+    async function loadChatHistory() {
+      const path = userId ? `/sessions?user_id=${userId}` : "/sessions";
+      const response = await fetch(`${API_BASE}${path}`);
+      const sessions = await response.json();
+
+      if (!sessions.length) {
+        chatHistory.innerHTML = `<div class="muted">No chats yet.</div>`;
+        return;
+      }
+
+      chatHistory.innerHTML = sessions.map((chatSession) => `
+        <button class="item sidebar-button history-button" type="button" data-session-id="${chatSession.id}">
+          ${escapeHtml(chatSession.title || `Session #${chatSession.id}`)}
+          <div class="meta">
+            ${chatSession.message_count} messages | Session #${chatSession.id}
+          </div>
+        </button>
+      `).join("");
+    }
+
+    async function loadSavedMemories() {
+      const path = userId ? `/memories?user_id=${userId}` : "/memories";
+      const response = await fetch(`${API_BASE}${path}`);
+      const memories = await response.json();
+
+      if (!memories.length) {
+        savedMemories.innerHTML = `<div class="muted">No memories saved yet.</div>`;
+        return;
+      }
+
+      savedMemories.innerHTML = memories.map((memory) => `
+        <button class="item sidebar-button memory-button" type="button" data-session-id="${memory.session_id || ""}" ${memory.session_id ? "" : "disabled"}>
+          ${escapeHtml(memory.memory_text)}
+          <div class="meta">
+            Importance: ${Number(memory.importance_score).toFixed(2)}
+            ${memory.session_id ? ` | Continue session #${memory.session_id}` : " | No linked chat"}
+          </div>
+        </button>
+      `).join("");
+    }
+
+    async function openMemorySession(memoryButton) {
+      const linkedSessionId = Number(memoryButton.dataset.sessionId);
+      if (!linkedSessionId) return;
+      await openSession(linkedSessionId);
+    }
+
+    async function checkHealth() {
+      try {
+        const response = await fetch(`${API_BASE}/health`);
+        const data = await response.json();
+        status.textContent = `${data.status} | ${data.llm_mode}`;
+      } catch {
+        status.textContent = "API offline";
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      addMessage("user", message);
+      input.value = "";
+      input.disabled = true;
+      sendButton.disabled = true;
+
+      try {
+        const body = { message };
+        if (sessionId) body.session_id = sessionId;
+        if (userId) body.user_id = userId;
+
+        const response = await fetch(`${API_BASE}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+        if (!response.ok) {
+          throw new Error("Chat request failed");
+        }
+
+        const data = await response.json();
+        sessionId = data.session_id;
+        userId = data.user_id;
+
+        addMessage("assistant", data.response);
+        renderRetrieved(data.debug.retrieved_memories);
+        metrics.textContent = `Latency: ${data.debug.latency_ms}ms | Prompt: ${data.debug.prompt_size_chars} chars`;
+        await loadChatHistory();
+        await loadSavedMemories();
+      } catch {
+        addMessage("assistant", "Could not reach the chatbot API.");
+      } finally {
+        input.disabled = false;
+        sendButton.disabled = false;
+        input.focus();
+      }
+    });
+
+    savedMemories.addEventListener("click", async (event) => {
+      const memoryButton = event.target.closest(".memory-button");
+      if (!memoryButton || memoryButton.disabled) return;
+
+      try {
+        await openMemorySession(memoryButton);
+      } catch {
+        metrics.textContent = "Could not load the linked chat session.";
+      }
+    });
+
+    chatHistory.addEventListener("click", async (event) => {
+      const historyButton = event.target.closest(".history-button");
+      if (!historyButton) return;
+
+      try {
+        await openSession(Number(historyButton.dataset.sessionId));
+      } catch {
+        metrics.textContent = "Could not load that chat session.";
+      }
+    });
+
+    checkHealth();
+    loadChatHistory().catch(() => {
+      chatHistory.innerHTML = `<div class="muted">Start the API server to load chats.</div>`;
+    });
+    loadSavedMemories().catch(() => {
+      savedMemories.innerHTML = `<div class="muted">Start the API server to load memories.</div>`;
+    });
+  </script>
+</body>
+</html>
